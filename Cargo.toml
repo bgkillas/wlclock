@@ -4,4 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-winit = "0.30.13"
+wayland-client = {version = "0.31.15"}
+smithay-client-toolkit = {version = "0.21.1"}
+read-fonts = "0.47.0"
