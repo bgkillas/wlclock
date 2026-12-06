@@ -1,7 +1,15 @@
+cargo-features = ["panic-immediate-abort"]
 [package]
 name = "wlclock"
 version = "0.1.0"
 edition = "2024"
+
+[profile.release]
+lto = true
+strip = true
+panic = "immediate-abort"
+codegen-units = 1
+opt-level = 3
 
 [dependencies]
 wayland-client = {version = "0.31.15"}
