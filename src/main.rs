@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
-use read_fonts::FontRef;
+use chrono::Local;
+use font8x8::BASIC_UNICODE;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
@@ -45,8 +46,8 @@ fn main() {
         layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("simple_layer"), None);
     layer.set_anchor(Anchor::BOTTOM | Anchor::RIGHT);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-    let width = 128;
-    let height = 32;
+    let width = 8 * 8;
+    let height = 8;
     layer.set_size(width, height);
     layer.set_exclusive_zone(-1);
     layer.commit();
@@ -64,7 +65,6 @@ fn main() {
         shift: None,
         layer,
         time: 0,
-        font: FontRef::new(include_bytes!("../ter-u12n.otb")).unwrap(),
     };
     loop {
         event_queue.blocking_dispatch(&mut simple_layer).unwrap();
@@ -88,7 +88,6 @@ struct SimpleLayer {
     shift: Option<u32>,
     layer: LayerSurface,
     time: u32,
-    font: FontRef<'static>,
 }
 impl Dispatch2<WlRegion, SimpleLayer> for () {
     fn event(
@@ -166,11 +165,14 @@ impl OutputHandler for SimpleLayer {
         &mut self.output_state
     }
 
-    fn new_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
+    fn new_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {
+        //TODO
+    }
 
     fn update_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
 
     fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {
+        //TODO
     }
 }
 
@@ -242,12 +244,28 @@ impl SimpleLayer {
             .pool
             .create_buffer(width as i32, height as i32, stride, Format::Argb8888)
             .expect("create buffer");
-
-        for [b, g, r, a] in canvas.as_chunks_mut::<4>().0 {
-            *a = 0x99;
-            *r = 0xff;
-            *g = 0xff;
-            *b = 0xff;
+        let time = Local::now()
+            .format("%H:%M:%S")
+            .to_string()
+            .chars()
+            .collect::<Vec<char>>();
+        for (i, [b, g, r, a]) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let x = i % width as usize;
+            let y = i / width as usize;
+            let inner_x = x % 8;
+            let char_x = x / 8;
+            let char = time[char_x];
+            if BASIC_UNICODE[char as usize].1[y] & (1 << inner_x) != 0 {
+                *a = 0xff;
+                *r = *a;
+                *g = *a;
+                *b = *a;
+            } else {
+                *a = 0x66;
+                *r = 0;
+                *g = 0;
+                *b = 0;
+            }
         }
 
         if let Some(shift) = &mut self.shift {

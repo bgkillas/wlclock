@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 wayland-client = {version = "0.31.15"}
 smithay-client-toolkit = {version = "0.21.1"}
-read-fonts = "0.47.0"
+font8x8 = "0.3.1"
+chrono = "0.4.45"
