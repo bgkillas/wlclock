@@ -1,5 +1,3 @@
-use std::num::NonZeroU32;
-
 use chrono::Local;
 use font8x8::BASIC_UNICODE;
 use smithay_client_toolkit::{
@@ -19,6 +17,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
+use std::collections::HashMap;
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
@@ -30,7 +29,8 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-
+const WIDTH: u32 = 8 * 8;
+const HEIGHT: u32 = 8;
 fn main() {
     let conn = Connection::connect_to_env().unwrap();
     let (globals, mut event_queue) = registry_queue_init(&conn).unwrap();
@@ -38,37 +38,21 @@ fn main() {
     let compositor = CompositorState::bind(&globals, &qh).expect("wl_compositor is not available");
     let layer_shell = LayerShell::bind(&globals, &qh).expect("layer shell is not available");
     let shm = Shm::bind(&globals, &qh).expect("wl_shm is not available");
-    let surface = compositor.create_surface(&qh);
-    let region = compositor.wl_compositor().create_region(&qh, ());
-    surface.set_input_region(Some(&region));
-    region.destroy();
-    let layer =
-        layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("simple_layer"), None);
-    layer.set_anchor(Anchor::BOTTOM | Anchor::RIGHT);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-    let width = 8 * 8;
-    let height = 8;
-    layer.set_size(width, height);
-    layer.set_exclusive_zone(-1);
-    layer.commit();
-    let pool = SlotPool::new((width * height * 4) as usize, &shm).expect("Failed to create pool");
+    let pool = SlotPool::new((WIDTH * HEIGHT * 4) as usize, &shm).expect("Failed to create pool");
     let mut simple_layer = SimpleLayer {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
         output_state: OutputState::new(&globals, &qh),
+        compositor,
+        layer_shell,
         shm,
         exit: false,
-        first_configure: true,
         pool,
-        width,
-        height,
-        shift: None,
-        layer,
+        layers: HashMap::new(),
         time: 0,
     };
     loop {
         event_queue.blocking_dispatch(&mut simple_layer).unwrap();
-
         if simple_layer.exit {
             println!("exiting example");
             break;
@@ -79,14 +63,12 @@ struct SimpleLayer {
     registry_state: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
     shm: Shm,
     exit: bool,
-    first_configure: bool,
     pool: SlotPool,
-    width: u32,
-    height: u32,
-    shift: Option<u32>,
-    layer: LayerSurface,
+    layers: HashMap<WlOutput, LayerSurface>,
     time: u32,
 }
 impl Dispatch2<WlRegion, SimpleLayer> for () {
@@ -125,17 +107,15 @@ impl CompositorHandler for SimpleLayer {
         &mut self,
         _conn: &Connection,
         qh: &QueueHandle<Self>,
-        _surface: &WlSurface,
+        surface: &WlSurface,
         time: u32,
     ) {
         if self.time != time / 100 {
             self.time = time / 100;
-            self.draw(qh);
+            self.draw_surface(qh, surface);
         } else {
-            self.layer
-                .wl_surface()
-                .frame(qh, FrameCallbackData(self.layer.wl_surface().clone()));
-            self.layer.commit();
+            surface.frame(qh, FrameCallbackData(surface.clone()));
+            surface.commit();
         }
     }
 
@@ -165,14 +145,30 @@ impl OutputHandler for SimpleLayer {
         &mut self.output_state
     }
 
-    fn new_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {
-        //TODO
+    fn new_output(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, output: WlOutput) {
+        let surface = self.compositor.create_surface(qh);
+        let region = self.compositor.wl_compositor().create_region(qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        let layer = self.layer_shell.create_layer_surface(
+            qh,
+            surface,
+            Layer::Overlay,
+            Some(format!("wlclock {}", self.layers.len())),
+            Some(&output),
+        );
+        layer.set_anchor(Anchor::BOTTOM | Anchor::RIGHT);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_size(WIDTH, HEIGHT);
+        layer.set_exclusive_zone(-1);
+        layer.commit();
+        self.layers.insert(output.clone(), layer);
     }
 
     fn update_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
 
-    fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {
-        //TODO
+    fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, output: WlOutput) {
+        self.layers.remove(&output);
     }
 }
 
@@ -185,18 +181,14 @@ impl LayerShellHandler for SimpleLayer {
         &mut self,
         _conn: &Connection,
         qh: &QueueHandle<Self>,
-        _layer: &LayerSurface,
+        layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _serial: u32,
     ) {
-        self.width = NonZeroU32::new(configure.new_size.0).map_or(256, NonZeroU32::get);
-        self.height = NonZeroU32::new(configure.new_size.1).map_or(256, NonZeroU32::get);
-
-        // Initiate the first draw.
-        if self.first_configure {
-            self.first_configure = false;
-            self.draw(qh);
+        if configure.new_size.0 != WIDTH || configure.new_size.1 != HEIGHT {
+            panic!()
         }
+        self.draw_surface(qh, layer.wl_surface());
     }
 }
 
@@ -235,23 +227,21 @@ impl ShmHandler for SimpleLayer {
 }
 
 impl SimpleLayer {
-    pub fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let width = self.width;
-        let height = self.height;
-        let stride = self.width as i32 * 4;
+    pub fn draw_surface(&mut self, qh: &QueueHandle<Self>, surface: &WlSurface) {
+        let stride = WIDTH as i32 * 4;
 
-        let (buffer, canvas) = self
-            .pool
-            .create_buffer(width as i32, height as i32, stride, Format::Argb8888)
-            .expect("create buffer");
         let time = Local::now()
             .format("%H:%M:%S")
             .to_string()
             .chars()
             .collect::<Vec<char>>();
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(WIDTH as i32, HEIGHT as i32, stride, Format::Argb8888)
+            .expect("create buffer");
         for (i, [b, g, r, a]) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let x = i % width as usize;
-            let y = i / width as usize;
+            let x = i % WIDTH as usize;
+            let y = i / WIDTH as usize;
             let inner_x = x % 8;
             let char_x = x / 8;
             let char = time[char_x];
@@ -268,27 +258,16 @@ impl SimpleLayer {
             }
         }
 
-        if let Some(shift) = &mut self.shift {
-            *shift = (*shift + 1) % width;
-        }
-
         // Damage the entire window
-        self.layer
-            .wl_surface()
-            .damage_buffer(0, 0, width as i32, height as i32);
+        surface.damage_buffer(0, 0, WIDTH as i32, HEIGHT as i32);
 
         // Request our next frame
-        self.layer
-            .wl_surface()
-            .frame(qh, FrameCallbackData(self.layer.wl_surface().clone()));
+        surface.frame(qh, FrameCallbackData(surface.clone()));
 
         // Attach and commit to present.
-        buffer
-            .attach_to(self.layer.wl_surface())
-            .expect("buffer attach");
-        self.layer.commit();
+        buffer.attach_to(surface).expect("buffer attach");
+        surface.commit();
 
-        // TODO save and reuse buffer when the window size is unchanged.  This is especially
         // useful if you do damage tracking, since you don't need to redraw the undamaged parts
         // of the canvas.
     }
