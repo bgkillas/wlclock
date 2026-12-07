@@ -90,9 +90,7 @@ impl CompositorHandler for SimpleLayer {
         _surface: &WlSurface,
         _new_factor: i32,
     ) {
-        // Not needed for this example.
     }
-
     fn transform_changed(
         &mut self,
         _conn: &Connection,
@@ -100,9 +98,7 @@ impl CompositorHandler for SimpleLayer {
         _surface: &WlSurface,
         _new_transform: Transform,
     ) {
-        // Not needed for this example.
     }
-
     fn frame(
         &mut self,
         _conn: &Connection,
@@ -118,7 +114,6 @@ impl CompositorHandler for SimpleLayer {
             surface.commit();
         }
     }
-
     fn surface_enter(
         &mut self,
         _conn: &Connection,
@@ -126,9 +121,7 @@ impl CompositorHandler for SimpleLayer {
         _surface: &WlSurface,
         _output: &WlOutput,
     ) {
-        // Not needed for this example.
     }
-
     fn surface_leave(
         &mut self,
         _conn: &Connection,
@@ -136,15 +129,12 @@ impl CompositorHandler for SimpleLayer {
         _surface: &WlSurface,
         _output: &WlOutput,
     ) {
-        // Not needed for this example.
     }
 }
-
 impl OutputHandler for SimpleLayer {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-
     fn new_output(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, output: WlOutput) {
         let surface = self.compositor.create_surface(qh);
         let region = self.compositor.wl_compositor().create_region(qh, ());
@@ -164,19 +154,15 @@ impl OutputHandler for SimpleLayer {
         layer.commit();
         self.layers.insert(output.clone(), layer);
     }
-
     fn update_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
-
     fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, output: WlOutput) {
         self.layers.remove(&output);
     }
 }
-
 impl LayerShellHandler for SimpleLayer {
     fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {
         self.exit = true;
     }
-
     fn configure(
         &mut self,
         _conn: &Connection,
@@ -191,14 +177,11 @@ impl LayerShellHandler for SimpleLayer {
         self.draw_surface(qh, layer.wl_surface());
     }
 }
-
 impl SeatHandler for SimpleLayer {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
     }
-
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
-
     fn new_capability(
         &mut self,
         _conn: &Connection,
@@ -207,7 +190,6 @@ impl SeatHandler for SimpleLayer {
         _capability: Capability,
     ) {
     }
-
     fn remove_capability(
         &mut self,
         _conn: &Connection,
@@ -216,20 +198,15 @@ impl SeatHandler for SimpleLayer {
         _capability: Capability,
     ) {
     }
-
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
 }
-
 impl ShmHandler for SimpleLayer {
     fn shm_state(&mut self) -> &mut Shm {
         &mut self.shm
     }
 }
-
 impl SimpleLayer {
     pub fn draw_surface(&mut self, qh: &QueueHandle<Self>, surface: &WlSurface) {
-        let stride = WIDTH as i32 * 4;
-
         let time = Local::now()
             .format("%H:%M:%S")
             .to_string()
@@ -237,49 +214,43 @@ impl SimpleLayer {
             .collect::<Vec<char>>();
         let (buffer, canvas) = self
             .pool
-            .create_buffer(WIDTH as i32, HEIGHT as i32, stride, Format::Argb8888)
+            .create_buffer(
+                WIDTH as i32,
+                HEIGHT as i32,
+                WIDTH as i32 * 4,
+                Format::Argb8888,
+            )
             .expect("create buffer");
         for (i, [b, g, r, a]) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = i % WIDTH as usize;
             let y = i / WIDTH as usize;
             let inner_x = x % 8;
+            let inner_y = y % 8;
             let char_x = x / 8;
             let char = time[char_x];
-            if BASIC_UNICODE[char as usize].1[y] & (1 << inner_x) != 0 {
+            if BASIC_UNICODE[char as usize].1[inner_y] & (1 << inner_x) != 0 {
                 *a = 0xff;
-                *r = *a;
-                *g = *a;
-                *b = *a;
+                *r = 0xff;
+                *g = 0xff;
+                *b = 0xff;
             } else {
                 *a = 0x66;
-                *r = 0;
-                *g = 0;
-                *b = 0;
+                *r = 0x00;
+                *g = 0x00;
+                *b = 0x00;
             }
         }
-
-        // Damage the entire window
         surface.damage_buffer(0, 0, WIDTH as i32, HEIGHT as i32);
-
-        // Request our next frame
         surface.frame(qh, FrameCallbackData(surface.clone()));
-
-        // Attach and commit to present.
         buffer.attach_to(surface).expect("buffer attach");
         surface.commit();
-
-        // useful if you do damage tracking, since you don't need to redraw the undamaged parts
-        // of the canvas.
     }
 }
-
 delegate_registry!(SimpleLayer);
-
 impl ProvidesRegistryState for SimpleLayer {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry_state
     }
     registry_handlers![OutputState, SeatState];
 }
-
 smithay_client_toolkit::delegate_dispatch2!(SimpleLayer);
