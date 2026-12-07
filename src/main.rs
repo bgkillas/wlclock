@@ -1,5 +1,5 @@
+use bdf2::Font;
 use chrono::Local;
-use font8x8::BASIC_UNICODE;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
@@ -29,8 +29,10 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-const WIDTH: u32 = 8 * 8;
-const HEIGHT: u32 = 8;
+const FONT_WIDTH: u32 = 6;
+const FONT_HEIGHT: u32 = 12;
+const WIDTH: u32 = FONT_WIDTH * 8;
+const HEIGHT: u32 = FONT_HEIGHT;
 fn main() {
     let conn = Connection::connect_to_env().unwrap();
     let (globals, mut event_queue) = registry_queue_init(&conn).unwrap();
@@ -40,6 +42,7 @@ fn main() {
     let shm = Shm::bind(&globals, &qh).expect("wl_shm is not available");
     let pool = SlotPool::new((WIDTH * HEIGHT * 4) as usize, &shm).expect("Failed to create pool");
     let mut simple_layer = SimpleLayer {
+        font: bdf2::read(&include_bytes!("../ter-u12n.bdf")[..]).unwrap(),
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
         output_state: OutputState::new(&globals, &qh),
@@ -60,6 +63,7 @@ fn main() {
     }
 }
 struct SimpleLayer {
+    font: Font,
     registry_state: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
@@ -224,11 +228,17 @@ impl SimpleLayer {
         for (i, [b, g, r, a]) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = i % WIDTH as usize;
             let y = i / WIDTH as usize;
-            let inner_x = x % 8;
-            let inner_y = y % 8;
-            let char_x = x / 8;
+            let inner_x = x % FONT_WIDTH as usize;
+            let inner_y = y % FONT_HEIGHT as usize;
+            let char_x = x / FONT_WIDTH as usize;
             let char = time[char_x];
-            if BASIC_UNICODE[char as usize].1[inner_y] & (1 << inner_x) != 0 {
+            if self
+                .font
+                .glyphs()
+                .get(&char)
+                .unwrap()
+                .get(inner_x as u32, inner_y as u32)
+            {
                 *a = 0xff;
                 *r = 0xff;
                 *g = 0xff;

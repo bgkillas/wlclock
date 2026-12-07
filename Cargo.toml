@@ -14,5 +14,5 @@ opt-level = 3
 [dependencies]
 wayland-client = {version = "0.31.15"}
 smithay-client-toolkit = {version = "0.21.1"}
-font8x8 = "0.3.1"
+bdf2 = "0.7.1"
 chrono = "0.4.45"
